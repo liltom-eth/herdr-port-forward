@@ -26,14 +26,16 @@ const ssh = async (args, timeout) => {
   return r;
 };
 
-// `ss` (with process names) on modern Linux; else /proc/net/tcp, printed in ss's shape.
+// `ss` (with process names) on modern Linux; else `lsof` (macOS); else /proc/net/tcp, printed in ss's shape.
 const REMOTE = `
 out=$(ss -H -ltnp 2>/dev/null)
-if [ -n "$out" ]; then echo "$out"; else
+if [ -n "$out" ]; then echo "$out"; elif command -v lsof >/dev/null 2>&1; then
+  lsof -nP -iTCP -sTCP:LISTEN -Fpcn 2>/dev/null | awk '/^p/{p=substr($0,2)} /^c/{c=substr($0,2)} /^n/{printf "LISTEN 0 0 %s 0.0.0.0:* users:((\\"%s\\",pid=%s,fd=0))\\n", substr($0,2), c, p}'
+else
   cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '$4=="0A"{split($2,a,":"); print a[2]}' | sort -u | while read h; do echo "LISTEN 0 0 0.0.0.0:$((16#$h)) 0.0.0.0:*"; done
 fi
 echo --herdr--
-ps -e -o pid= -o ppid= -o args= 2>/dev/null | awk '{pp[$1]=$2; if ($3 ~ /herdr-core$/ && $4 == "hold") root[$1]=1}
+ps -e -o pid= -o ppid= -o args= 2>/dev/null | awk '{pp[$1]=$2; if ($0 ~ "/herdr-core hold( |$)") root[$1]=1}
   END {for (p in pp) {q=p; for (n=0; n<64 && q>1; n++) {if (q in root) {print p; break}; q=pp[q]}}}'
 `;
 
